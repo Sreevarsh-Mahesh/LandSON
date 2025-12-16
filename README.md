@@ -1,3 +1,13 @@
+---
+title: Land Deed OCR
+emoji: 📄
+colorFrom: blue
+colorTo: green
+sdk: docker
+pinned: false
+app_port: 7860
+---
+
 # Tamil Nadu Land Deed OCR System
 
 தமிழ்நாடு நில ஆவண OCR - AI-powered OCR system for extracting structured JSON data from Tamil Nadu land documents.
@@ -54,14 +64,8 @@ This project is optimized for Hugging Face Spaces Docker SDK.
 
 1. Create a new **[Space](https://huggingface.co/spaces)** on Hugging Face.
 2. Select **Docker** as the SDK.
-3. Choose "Blank" template.
-4. **Copy the Clone URL** of your space.
-5. Push this code to your Space:
-   ```bash
-   git remote add space https://huggingface.co/spaces/YOUR_USERNAME/YOUR_SPACE_NAME
-   git push space main
-   ```
-   *(Or connect your GitHub repo directly in Space settings).*
+3. Keep "Blank" template.
+4. Push this code to your Space (or connect GitHub).
 
 **Capacity**: The free tier provides 2 vCPU and 16GB RAM, which is excellent for OCR tasks.
 
@@ -74,7 +78,7 @@ This project is optimized for Hugging Face Spaces Docker SDK.
    - **Root Directory**: Select `frontend` (Edit -> Select `frontend`).
    - **Environment Variables**: Add a new variable:
      - Name: `API_URL`
-     - Value: `https://YOUR-HF-SPACE-NAME.hf.space` (Process 1 URL)
+     - Value: `https://sreevarsh-landson.hf.space` (Check your Space URL)
 5. Click **Deploy**.
 
 ---
