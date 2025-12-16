@@ -1,11 +1,12 @@
 ---
-title: Land Deed OCR
-emoji: 📄
+title: LandSon
+emoji: �
 colorFrom: blue
 colorTo: green
 sdk: docker
 pinned: false
 app_port: 7860
+app_file: backend/app.py
 ---
 
 # Tamil Nadu Land Deed OCR System
