@@ -34,22 +34,16 @@ COPY --chown=user backend/requirements.txt .
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Download EasyOCR models during build (English + Tamil)
-# This will save them to /home/user/.EasyOCR
-RUN python -c "import easyocr; easyocr.Reader(['en', 'ta'], gpu=False)"
-
-# Download spaCy model
-RUN python -m spacy download en_core_web_sm || echo "Spacy model optional"
-
 # Copy application code
 COPY --chown=user backend/ .
 
 # Expose port 7860 for Hugging Face Spaces
 EXPOSE 7860
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+# Health check (with longer start period for model download)
+HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 \
     CMD curl -f http://localhost:7860/ || exit 1
 
 # Run application on port 7860
+# EasyOCR models will be downloaded on first request (lazy loading)
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "7860"]
