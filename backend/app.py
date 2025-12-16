@@ -22,7 +22,7 @@ from entity_extractor import EntityExtractor
 
 # Initialize components
 preprocessor = DocumentPreprocessor(dpi=300)
-ocr_engine = OCREngine(languages=['en'])
+ocr_engine = OCREngine(languages=['en', 'ta'])
 entity_extractor = EntityExtractor()
 
 # Job storage (use Redis in production)
