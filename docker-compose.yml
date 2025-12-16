@@ -2,38 +2,29 @@ version: '3.8'
 
 services:
   backend:
-    build:
+    build: 
       context: .
       dockerfile: Dockerfile
-    container_name: landson-backend
     ports:
-      - "8000:8000"
+      - "8000:7860" # Local port 8000 -> Container port 7860
     environment:
-      - PYTHONUNBUFFERED=1
-    volumes:
-      - ./uploads:/app/uploads
-    restart: unless-stopped
+      - MAX_WORKERS=2
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
+      test: ["CMD", "curl", "-f", "http://localhost:7860/"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 60s
+    restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: landson-frontend
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://backend:8000
+      # Point to backend container via service name
+      - API_URL=http://backend:7860
     depends_on:
-      backend:
-        condition: service_healthy
+      - backend
     restart: unless-stopped
-
-networks:
-  default:
-    name: landson-network
