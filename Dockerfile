@@ -34,6 +34,10 @@ COPY --chown=user backend/requirements.txt .
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Pre-download EasyOCR models during build (prevents runtime timeout)
+# This downloads English and Tamil detection/recognition models (~200MB)
+RUN python -c "import easyocr; reader = easyocr.Reader(['en', 'ta'], gpu=False, verbose=True); print('Models downloaded successfully')"
+
 # Copy application code
 COPY --chown=user backend/ .
 
