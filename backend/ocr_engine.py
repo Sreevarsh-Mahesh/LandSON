@@ -31,6 +31,8 @@ class OCREngine:
         """
         Initialize OCR engine.
         Default languages: English + Tamil for Tamil Nadu documents.
+        Note: EasyOCR Tamil model has version compatibility issues,
+        so we use English-only EasyOCR + Tesseract for Tamil.
         """
         self.languages = languages
         self._easyocr_reader = None
@@ -39,8 +41,10 @@ class OCREngine:
     def easyocr_reader(self):
         """Lazy load EasyOCR reader (it's heavy)."""
         if self._easyocr_reader is None:
+            # Use English only - Tamil model has compatibility issues
+            # Tamil text will be extracted via Tesseract fallback
             self._easyocr_reader = easyocr.Reader(
-                self.languages, 
+                ['en'],  # English only due to Tamil model bug
                 gpu=False,  # Set to True if GPU available
                 verbose=False
             )

@@ -71,8 +71,18 @@ interface ProcessingResult {
     raw_text: string;
 }
 
-// API functions
+// API functions with robust error handling
 const API_BASE = '/api';
+
+async function safeJsonParse(response: Response): Promise<any> {
+    const text = await response.text();
+    try {
+        return JSON.parse(text);
+    } catch {
+        // Response is not JSON (likely HTML error page)
+        throw new Error(`Server returned non-JSON response: ${text.substring(0, 100)}...`);
+    }
+}
 
 async function uploadDocument(file: File): Promise<{ job_id: string }> {
     const formData = new FormData();
@@ -83,28 +93,57 @@ async function uploadDocument(file: File): Promise<{ job_id: string }> {
         body: formData,
     });
 
+    const data = await safeJsonParse(response);
+
     if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.detail || 'Upload failed');
+        throw new Error(data.detail || 'Upload failed');
     }
 
-    return response.json();
+    return data;
 }
 
 async function getJobStatus(jobId: string): Promise<JobStatus> {
     const response = await fetch(`${API_BASE}/status/${jobId}`);
-    if (!response.ok) throw new Error('Failed to get status');
-    return response.json();
+
+    if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`Status check failed: ${response.status}`);
+    }
+
+    return safeJsonParse(response);
 }
 
 async function getResult(jobId: string): Promise<{ result: ProcessingResult }> {
     const response = await fetch(`${API_BASE}/result/${jobId}`);
-    if (!response.ok) throw new Error('Failed to get result');
-    return response.json();
+
+    if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`Failed to get result: ${response.status}`);
+    }
+
+    return safeJsonParse(response);
 }
 
 // Components
-function UploadZone({ onUpload, isProcessing }: { onUpload: (file: File) => void; isProcessing: boolean }) {
+function UploadZone({
+    onUpload,
+    isProcessing,
+    onUseSample,
+    jobStatus,
+    filename,
+    statusMessage,
+    onReset,
+    error
+}: {
+    onUpload: (file: File) => void;
+    isProcessing: boolean;
+    onUseSample: () => void;
+    jobStatus: JobStatus | null;
+    filename: string;
+    statusMessage: string;
+    onReset: () => void;
+    error: string | null;
+}) {
     const [isDragging, setIsDragging] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -133,41 +172,140 @@ function UploadZone({ onUpload, isProcessing }: { onUpload: (file: File) => void
         if (file) onUpload(file);
     };
 
-    return (
-        <div
-            className={`upload-zone ${isDragging ? 'dragging' : ''}`}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onClick={handleClick}
-            style={{ opacity: isProcessing ? 0.5 : 1, pointerEvents: isProcessing ? 'none' : 'auto' }}
-        >
-            <input
-                ref={inputRef}
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp"
-                onChange={handleFileChange}
-                style={{ display: 'none' }}
-            />
-            <div className="upload-icon">
-                <Upload />
+    // Show error state inline
+    if (error) {
+        return (
+            <div className="upload-section">
+                <div className="upload-zone error-state">
+                    <div className="error-info">
+                        <div className="error-icon">
+                            <AlertCircle size={40} />
+                        </div>
+                        <h3>Error</h3>
+                        <p className="error-message">{error}</p>
+                    </div>
+                    <button className="btn btn-primary" onClick={onReset} style={{ marginTop: '24px' }}>
+                        Try Again
+                    </button>
+                </div>
             </div>
-            <h3>உங்கள் நில ஆவணத்தை இங்கே விடுங்கள்</h3>
-            <p>Drop your Tamil Nadu land deed document here</p>
-            <div className="file-types">
-                <span className="file-type">PDF</span>
-                <span className="file-type">PNG</span>
-                <span className="file-type">JPG</span>
-                <span className="file-type">TIFF</span>
+        );
+    }
+
+    // Show processing state inline
+    if (jobStatus && isProcessing) {
+        return (
+            <div className="upload-section">
+                <div className="upload-zone processing-state">
+                    <input
+                        ref={inputRef}
+                        type="file"
+                        accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp"
+                        onChange={handleFileChange}
+                        style={{ display: 'none' }}
+                    />
+
+                    {/* File uploaded confirmation */}
+                    <div className="uploaded-file-info">
+                        <div className="file-icon">
+                            <FileText size={40} />
+                        </div>
+                        <h3>{filename}</h3>
+                        <p className="status-message">{statusMessage || 'Processing...'}</p>
+                    </div>
+
+                    {/* Progress bar */}
+                    <div className="inline-progress">
+                        <div className="progress-bar">
+                            <div className="progress-fill" style={{ width: `${jobStatus.progress}%` }} />
+                        </div>
+                        <div className="progress-text">
+                            <span>{jobStatus.progress}%</span>
+                            <span>Processing...</span>
+                        </div>
+                    </div>
+
+                    <p className="processing-hint">
+                        OCR processing can take 30-60 seconds. Please wait...
+                    </p>
+
+                    <button className="btn btn-secondary" onClick={onReset} style={{ marginTop: '16px' }}>
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="upload-section">
+            <div
+                className={`upload-zone ${isDragging ? 'dragging' : ''}`}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onClick={handleClick}
+                style={{ opacity: isProcessing ? 0.5 : 1, pointerEvents: isProcessing ? 'none' : 'auto' }}
+            >
+                <input
+                    ref={inputRef}
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp"
+                    onChange={handleFileChange}
+                    style={{ display: 'none' }}
+                />
+                <div className="upload-icon">
+                    <Upload />
+                </div>
+                <h3>Upload Your Land Deed Document</h3>
+                <p>Drop your Indian land deed, sale deed, or property document here</p>
+                <div className="file-types">
+                    <span className="file-type">PDF</span>
+                    <span className="file-type">PNG</span>
+                    <span className="file-type">JPG</span>
+                    <span className="file-type">TIFF</span>
+                </div>
+            </div>
+
+            {/* Sample Document Section */}
+            <div className="sample-section">
+                <p className="sample-text">Don't have a document? Try our sample:</p>
+                <div className="sample-buttons">
+                    <button
+                        className="btn btn-secondary sample-btn"
+                        onClick={onUseSample}
+                        disabled={isProcessing}
+                    >
+                        <FileText size={16} />
+                        Try Sample Document
+                    </button>
+                    <a
+                        href="/sample-land-deed.png"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-outline sample-btn"
+                    >
+                        <Download size={16} />
+                        View Sample
+                    </a>
+                    <a
+                        href="/sample-land-deed.png"
+                        download="sample-land-deed.png"
+                        className="btn btn-outline sample-btn"
+                    >
+                        <Download size={16} />
+                        Download Sample
+                    </a>
+                </div>
             </div>
         </div>
     );
 }
 
-function ProcessingStatus({ status, filename }: { status: JobStatus; filename: string }) {
-    const statusText = {
+function ProcessingStatus({ status, filename, statusMessage }: { status: JobStatus; filename: string; statusMessage?: string }) {
+    const defaultStatusText = {
         pending: 'Preparing document...',
-        processing: 'Extracting text (Tamil + English)...',
+        processing: 'Extracting text with OCR...',
         completed: 'Processing complete!',
         failed: 'Processing failed',
     }[status.status];
@@ -178,7 +316,7 @@ function ProcessingStatus({ status, filename }: { status: JobStatus; filename: s
                 <FileText size={32} style={{ color: 'var(--accent-primary)' }} />
                 <div className="file-info">
                     <h4>{filename}</h4>
-                    <p>{statusText}</p>
+                    <p>{statusMessage || defaultStatusText}</p>
                 </div>
             </div>
             <div className="progress-container">
@@ -190,6 +328,11 @@ function ProcessingStatus({ status, filename }: { status: JobStatus; filename: s
                     <span>{status.status === 'completed' ? 'Done' : 'Processing...'}</span>
                 </div>
             </div>
+            {status.status === 'processing' && (
+                <p style={{ fontSize: '0.85rem', opacity: 0.7, marginTop: '12px', textAlign: 'center' }}>
+                    OCR processing can take 30-60 seconds. Please wait...
+                </p>
+            )}
         </div>
     );
 }
@@ -206,15 +349,15 @@ function ConfidenceBadge({ score }: { score: number }) {
     );
 }
 
-function FieldDisplay({ label, tamilLabel, value, confidence }: { label: string; tamilLabel?: string; value: string | number | null; confidence?: number }) {
+function FieldDisplay({ label, value, confidence }: { label: string; value: string | number | null; confidence?: number }) {
+    // Hide fields that have no value for cleaner display
+    if (!value) return null;
+
     return (
         <div className="field-group">
-            <div className="field-label">
-                {label}
-                {tamilLabel && <span style={{ marginLeft: '8px', opacity: 0.7 }}>({tamilLabel})</span>}
-            </div>
-            <div className={`field-value ${!value ? 'empty' : ''}`}>
-                {value ?? 'Not detected'}
+            <div className="field-label">{label}</div>
+            <div className="field-value">
+                {value}
                 {confidence !== undefined && confidence > 0 && (
                     <span style={{ marginLeft: '8px' }}>
                         <ConfidenceBadge score={confidence} />
@@ -240,7 +383,7 @@ function ResultsPanel({ result }: { result: ProcessingResult }) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'tamil_nadu_land_deed.json';
+        a.download = 'land_deed_ocr_result.json';
         a.click();
         URL.revokeObjectURL(url);
     };
@@ -285,65 +428,70 @@ function ResultsPanel({ result }: { result: ProcessingResult }) {
                 <div className="sidebar">
                     {/* Vendor (Seller) */}
                     <div className="result-card">
-                        <h3><User size={18} /> Vendor (விற்பனையாளர்)</h3>
-                        <FieldDisplay label="Name" tamilLabel="பெயர்" value={data.vendor.name} confidence={conf.vendor_name} />
+                        <h3><User size={18} /> Seller Details</h3>
+                        <FieldDisplay label="Name" value={data.vendor.name} confidence={conf.vendor_name} />
                         <FieldDisplay label="Father's Name" value={data.vendor.father_name} />
                         <FieldDisplay label="Aadhaar" value={data.vendor.aadhaar} />
                         <FieldDisplay label="PAN" value={data.vendor.pan} />
+                        {!data.vendor.name && <p className="no-data">No seller information detected</p>}
                     </div>
 
                     {/* Vendee (Buyer) */}
                     <div className="result-card">
-                        <h3><User size={18} /> Vendee (வாங்குபவர்)</h3>
-                        <FieldDisplay label="Name" tamilLabel="பெயர்" value={data.vendee.name} confidence={conf.vendee_name} />
+                        <h3><User size={18} /> Buyer Details</h3>
+                        <FieldDisplay label="Name" value={data.vendee.name} confidence={conf.vendee_name} />
                         <FieldDisplay label="Father's Name" value={data.vendee.father_name} />
                         <FieldDisplay label="Aadhaar" value={data.vendee.aadhaar} />
                         <FieldDisplay label="PAN" value={data.vendee.pan} />
+                        {!data.vendee.name && <p className="no-data">No buyer information detected</p>}
                     </div>
 
                     {/* Property Location */}
                     <div className="result-card">
-                        <h3><MapPin size={18} /> Location (இடம்)</h3>
-                        <FieldDisplay label="District" tamilLabel="மாவட்டம்" value={data.property.district} confidence={conf.district} />
-                        <FieldDisplay label="Taluk" tamilLabel="தாலுகா" value={data.property.taluk} confidence={conf.taluk} />
-                        <FieldDisplay label="Village" tamilLabel="கிராமம்" value={data.property.village} confidence={conf.village} />
+                        <h3><MapPin size={18} /> Property Location</h3>
+                        <FieldDisplay label="District" value={data.property.district} confidence={conf.district} />
+                        <FieldDisplay label="Taluk" value={data.property.taluk} confidence={conf.taluk} />
+                        <FieldDisplay label="Village" value={data.property.village} confidence={conf.village} />
+                        {!data.property.district && !data.property.taluk && !data.property.village && (
+                            <p className="no-data">No location information detected</p>
+                        )}
                     </div>
 
                     {/* Survey Details */}
                     <div className="result-card">
-                        <h3><Map size={18} /> Survey Details (சர்வே விவரங்கள்)</h3>
-                        <FieldDisplay label="Survey No." tamilLabel="சர்வே எண்" value={data.property.survey_number} confidence={conf.survey_number} />
-                        <FieldDisplay label="Subdivision" tamilLabel="உட்பிரிவு" value={data.property.subdivision_number} />
-                        <FieldDisplay label="Patta No." tamilLabel="பட்டா எண்" value={data.property.patta_number} confidence={conf.patta_number} />
-                        <FieldDisplay label="Land Extent" tamilLabel="பரப்பு" value={data.property.land_extent} />
-                        <FieldDisplay label="Land Type" tamilLabel="நில வகை" value={data.property.land_type} />
+                        <h3><Map size={18} /> Survey Details</h3>
+                        <FieldDisplay label="Survey Number" value={data.property.survey_number} confidence={conf.survey_number} />
+                        <FieldDisplay label="Subdivision" value={data.property.subdivision_number} />
+                        <FieldDisplay label="Patta Number" value={data.property.patta_number} confidence={conf.patta_number} />
+                        <FieldDisplay label="Land Extent" value={data.property.land_extent} />
+                        <FieldDisplay label="Land Type" value={data.property.land_type} />
                     </div>
 
                     {/* Boundaries */}
                     <div className="result-card">
-                        <h3><Landmark size={18} /> Boundaries (எல்லைகள்)</h3>
-                        <FieldDisplay label="North" tamilLabel="வடக்கு" value={data.property.boundaries.north} />
-                        <FieldDisplay label="South" tamilLabel="தெற்கு" value={data.property.boundaries.south} />
-                        <FieldDisplay label="East" tamilLabel="கிழக்கு" value={data.property.boundaries.east} />
-                        <FieldDisplay label="West" tamilLabel="மேற்கு" value={data.property.boundaries.west} />
+                        <h3><Landmark size={18} /> Property Boundaries</h3>
+                        <FieldDisplay label="North" value={data.property.boundaries.north} />
+                        <FieldDisplay label="South" value={data.property.boundaries.south} />
+                        <FieldDisplay label="East" value={data.property.boundaries.east} />
+                        <FieldDisplay label="West" value={data.property.boundaries.west} />
                     </div>
 
                     {/* Transaction */}
                     <div className="result-card">
-                        <h3><DollarSign size={18} /> Transaction (பரிவர்த்தனை)</h3>
-                        <FieldDisplay label="Sale Consideration" tamilLabel="விற்பனை தொகை" value={data.transaction.sale_consideration} confidence={conf.sale_consideration} />
-                        <FieldDisplay label="Market Value" tamilLabel="சந்தை மதிப்பு" value={data.transaction.market_value} />
-                        <FieldDisplay label="Stamp Duty" tamilLabel="முத்திரை கட்டணம்" value={data.transaction.stamp_duty} />
-                        <FieldDisplay label="Registration Fee" tamilLabel="பதிவு கட்டணம்" value={data.transaction.registration_fee} />
+                        <h3><DollarSign size={18} /> Transaction Details</h3>
+                        <FieldDisplay label="Sale Consideration" value={data.transaction.sale_consideration} confidence={conf.sale_consideration} />
+                        <FieldDisplay label="Market Value" value={data.transaction.market_value} />
+                        <FieldDisplay label="Stamp Duty" value={data.transaction.stamp_duty} />
+                        <FieldDisplay label="Registration Fee" value={data.transaction.registration_fee} />
                     </div>
 
                     {/* Registration Details */}
                     <div className="result-card">
-                        <h3><FileCheck size={18} /> Registration (பதிவு)</h3>
-                        <FieldDisplay label="Document No." tamilLabel="ஆவண எண்" value={data.registration.document_number} />
+                        <h3><FileCheck size={18} /> Registration Details</h3>
+                        <FieldDisplay label="Document Number" value={data.registration.document_number} />
                         <FieldDisplay label="Execution Date" value={data.registration.execution_date} confidence={conf.execution_date} />
-                        <FieldDisplay label="Registration Date" tamilLabel="பதிவு தேதி" value={data.registration.registration_date} confidence={conf.registration_date} />
-                        <FieldDisplay label="Sub-Registrar Office" tamilLabel="உதவி பதிவாளர்" value={data.registration.sub_registrar_office} />
+                        <FieldDisplay label="Registration Date" value={data.registration.registration_date} confidence={conf.registration_date} />
+                        <FieldDisplay label="Sub-Registrar Office" value={data.registration.sub_registrar_office} />
                         <FieldDisplay label="Book / Page" value={
                             data.registration.book_number ? `Book ${data.registration.book_number}, Page ${data.registration.page_number || 'N/A'}` : null
                         } />
@@ -402,13 +550,17 @@ export default function Home() {
     const [result, setResult] = useState<ProcessingResult | null>(null);
     const [filename, setFilename] = useState('');
     const [error, setError] = useState<string | null>(null);
+    const [statusMessage, setStatusMessage] = useState<string>('');
     const pollingRef = useRef<NodeJS.Timeout | null>(null);
+    const errorCountRef = useRef<number>(0);
+    const MAX_RETRIES = 10;
 
     const stopPolling = () => {
         if (pollingRef.current) {
             clearInterval(pollingRef.current);
             pollingRef.current = null;
         }
+        errorCountRef.current = 0;
     };
 
     useEffect(() => {
@@ -419,32 +571,62 @@ export default function Home() {
         setError(null);
         setResult(null);
         setFilename(file.name);
+        setStatusMessage('Uploading document...');
+        errorCountRef.current = 0;
 
         try {
             const { job_id } = await uploadDocument(file);
             setJobStatus({ job_id, status: 'pending', progress: 0, created_at: new Date().toISOString() });
+            setStatusMessage('Document uploaded. Starting OCR processing...');
 
+            // Poll every 2 seconds (reduced from 1s to reduce load)
             pollingRef.current = setInterval(async () => {
                 try {
                     const status = await getJobStatus(job_id);
                     setJobStatus(status);
+                    errorCountRef.current = 0; // Reset error count on success
+
+                    // Update status message based on progress
+                    if (status.progress < 30) {
+                        setStatusMessage('Preprocessing document...');
+                    } else if (status.progress < 60) {
+                        setStatusMessage('Extracting text with OCR (this may take a minute)...');
+                    } else if (status.progress < 90) {
+                        setStatusMessage('Analyzing and extracting data fields...');
+                    } else {
+                        setStatusMessage('Finalizing results...');
+                    }
 
                     if (status.status === 'completed') {
                         stopPolling();
-                        const { result } = await getResult(job_id);
-                        setResult(result);
+                        setStatusMessage('Fetching results...');
+                        try {
+                            const { result } = await getResult(job_id);
+                            setResult(result);
+                            setStatusMessage('');
+                        } catch (resultErr) {
+                            setError('Processing completed but failed to fetch results. Please try again.');
+                        }
                     } else if (status.status === 'failed') {
                         stopPolling();
-                        setError(status.error || 'Processing failed');
+                        setError(status.error || 'Processing failed. Please try again with a clearer image.');
                     }
                 } catch (err) {
-                    stopPolling();
-                    setError('Failed to check status');
+                    errorCountRef.current++;
+                    console.warn(`Polling error (attempt ${errorCountRef.current}/${MAX_RETRIES}):`, err);
+
+                    if (errorCountRef.current >= MAX_RETRIES) {
+                        stopPolling();
+                        setError('Connection lost. Please check if the server is running and try again.');
+                    } else {
+                        // Continue polling - transient error
+                        setStatusMessage(`Processing... (reconnecting ${errorCountRef.current}/${MAX_RETRIES})`);
+                    }
                 }
-            }, 1000);
+            }, 2000);
 
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Upload failed');
+            setError(err instanceof Error ? err.message : 'Upload failed. Please try again.');
         }
     };
 
@@ -454,6 +636,20 @@ export default function Home() {
         setResult(null);
         setFilename('');
         setError(null);
+        setStatusMessage('');
+    };
+
+    // Handle using the sample document
+    const handleUseSample = async () => {
+        try {
+            setStatusMessage('Loading sample document...');
+            const response = await fetch('/sample-land-deed.png');
+            const blob = await response.blob();
+            const file = new File([blob], 'sample-land-deed.png', { type: 'image/png' });
+            await handleUpload(file);
+        } catch (err) {
+            setError('Failed to load sample document. Please try uploading your own.');
+        }
     };
 
     const isProcessing = jobStatus?.status === 'pending' || jobStatus?.status === 'processing';
@@ -461,31 +657,21 @@ export default function Home() {
     return (
         <main className="container">
             <header className="header">
-                <h1>Tamil Nadu Land Deed OCR</h1>
-                <p>தமிழ்நாடு நில ஆவண OCR - AI-powered extraction from sale deeds, patta & chitta</p>
+                <h1>Indian Land Deed OCR</h1>
+                <p>AI-powered extraction from sale deeds, patta, chitta & property documents</p>
             </header>
 
             {!result && (
-                <UploadZone onUpload={handleUpload} isProcessing={isProcessing} />
-            )}
-
-            {error && (
-                <div className="processing-card" style={{ borderColor: 'var(--error)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: 'var(--error)' }}>
-                        <AlertCircle size={24} />
-                        <div>
-                            <h4>Error</h4>
-                            <p style={{ color: 'var(--text-secondary)' }}>{error}</p>
-                        </div>
-                    </div>
-                    <button className="btn btn-secondary" onClick={handleReset} style={{ marginTop: '16px' }}>
-                        Try Again
-                    </button>
-                </div>
-            )}
-
-            {jobStatus && !result && !error && (
-                <ProcessingStatus status={jobStatus} filename={filename} />
+                <UploadZone
+                    onUpload={handleUpload}
+                    isProcessing={isProcessing}
+                    onUseSample={handleUseSample}
+                    jobStatus={jobStatus}
+                    filename={filename}
+                    statusMessage={statusMessage}
+                    onReset={handleReset}
+                    error={error}
+                />
             )}
 
             {result && (

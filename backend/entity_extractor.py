@@ -105,16 +105,21 @@ class TamilNaduEntityExtractor:
             r'(MORTGAGE\s*DEED|அடமான\s*பத்திரம்)',
         ],
         
-        # Party patterns (Vendor/Vendee)
+        # Party patterns (Vendor/Vendee) - Improved patterns
         'vendor': [
-            r'(?:VENDOR|SELLER|EXECUTANT|விற்பனையாளர்|முதல்\s*தரப்பு)[:\s]+([A-Za-z\s\.]+?)(?=,?\s*(?:S/O|D/O|W/O|aged|age|ஆண்|வயது|residing|VENDEE|$))',
-            r'(?:FIRST\s*PARTY|முதல்\s*தரப்பினர்)[:\s]+([A-Za-z\s\.]+?)(?=,)',
-            r'(?:hereinafter\s+called\s+(?:the\s+)?(?:VENDOR|SELLER))[,\s]+([A-Za-z\s\.]+)',
+            r'(?:VENDOR|SELLER|EXECUTANT)[:\s]+([A-Za-z][A-Za-z\s\.]+?)(?=,?\s*(?:S/O|D/O|W/O|aged|age|residing|VENDEE|hereinafter|$))',
+            r'(?:FIRST\s*PARTY)[:\s]+([A-Za-z][A-Za-z\s\.]+?)(?=,)',
+            r'(?:Vendor|Seller)[:\s]*([A-Za-z][A-Za-z\s\.]+)',
+            r'([A-Za-z][A-Za-z\s\.]+?)(?:\s*,?\s*(?:\()?hereinafter\s+(?:called\s+)?(?:the\s+)?(?:")?\s*(?:VENDOR|SELLER))',
+            r'([A-Za-z][A-Za-z\s\.]+?)[\s,]+S/O\s+[A-Za-z\s\.]+.*?(?:VENDOR|SELLER|EXECUTANT)',
         ],
         'vendee': [
-            r'(?:VENDEE|BUYER|PURCHASER|CLAIMANT|வாங்குபவர்|இரண்டாம்\s*தரப்பு)[:\s]+([A-Za-z\s\.]+?)(?=,?\s*(?:S/O|D/O|W/O|aged|age|residing|$))',
-            r'(?:SECOND\s*PARTY|இரண்டாம்\s*தரப்பினர்)[:\s]+([A-Za-z\s\.]+?)(?=,)',
-            r'(?:hereinafter\s+called\s+(?:the\s+)?(?:VENDEE|BUYER|PURCHASER))[,\s]+([A-Za-z\s\.]+)',
+            r'(?:VENDEE|BUYER|PURCHASER|CLAIMANT)[:\s]+([A-Za-z][A-Za-z\s\.]+?)(?=,?\s*(?:S/O|D/O|W/O|aged|age|residing|hereinafter|$))',
+            r'(?:SECOND\s*PARTY)[:\s]+([A-Za-z][A-Za-z\s\.]+?)(?=,)',
+            r'(?:Vendee|Buyer|Purchaser)[:\s]*([A-Za-z][A-Za-z\s\.]+)',
+            r'([A-Za-z][A-Za-z\s\.]+?)(?:\s*,?\s*(?:\()?hereinafter\s+(?:called\s+)?(?:the\s+)?(?:")?\s*(?:VENDEE|BUYER|PURCHASER))',
+            r'([A-Za-z][A-Za-z\s\.]+?)[\s,]+S/O\s+[A-Za-z\s\.]+.*?(?:VENDEE|BUYER|PURCHASER)',
+            r'Vendee:\s*([A-Za-z][A-Za-z\s\.]+)',
         ],
         'father_name': [
             r'(?:S/O|D/O|W/O|SON\s*OF|DAUGHTER\s*OF|WIFE\s*OF|மகன்|மகள்)[.:\s]*([A-Za-z\s\.]+?)(?=,|\.|aged|age|residing|$)',
