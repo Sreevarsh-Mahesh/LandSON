@@ -37,7 +37,14 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Pre-download EasyOCR models during build (prevents runtime timeout)
 # Using English-only due to Tamil model compatibility issues
 # Tamil will be handled by Tesseract fallback
-RUN python -c "import easyocr; reader = easyocr.Reader(['en'], gpu=False, verbose=True); print('Models downloaded successfully')"
+RUN python -c "import easyocr; reader = easyocr.Reader(['en'], gpu=False, verbose=True); print('EasyOCR models downloaded successfully')"
+
+# Pre-download BERT NER model during build (prevents runtime timeout)
+# This downloads dslim/bert-base-NER (~433MB)
+RUN python -c "from transformers import AutoTokenizer, AutoModelForTokenClassification; \
+    tokenizer = AutoTokenizer.from_pretrained('dslim/bert-base-NER'); \
+    model = AutoModelForTokenClassification.from_pretrained('dslim/bert-base-NER'); \
+    print('BERT NER model downloaded successfully')"
 
 # Copy application code
 COPY --chown=user backend/ .

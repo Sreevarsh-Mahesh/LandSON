@@ -1,14 +1,26 @@
 """
 Land Deed OCR System - Entity Extractor (Tamil Nadu / India)
 Extracts structured land deed information from OCR text for Indian documents.
+Combines regex patterns with BERT NER for hybrid ML extraction.
 Supports both English and Tamil text patterns.
 """
 
 import re
+import logging
 from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime
 from dateutil import parser as date_parser
+
+# Import BERT NER extractor
+try:
+    from ml_extractor import BertNerExtractor
+    BERT_AVAILABLE = True
+except ImportError:
+    BERT_AVAILABLE = False
+    logging.warning("BERT NER not available. Install transformers and torch for ML extraction.")
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -105,24 +117,33 @@ class TamilNaduEntityExtractor:
             r'(MORTGAGE\s*DEED|அடமான\s*பத்திரம்)',
         ],
         
-        # Party patterns (Vendor/Vendee) - Improved patterns
+        # Party patterns (Vendor/Vendee) - Comprehensive Indian deed patterns
         'vendor': [
-            r'(?:VENDOR|SELLER|EXECUTANT)[:\s]+([A-Za-z][A-Za-z\s\.]+?)(?=,?\s*(?:S/O|D/O|W/O|aged|age|residing|VENDEE|hereinafter|$))',
+            # Pattern: "BY \n Smt. NAME D/o FATHER ... hereinafter called the SELLER"
+            r'(?:^|\n)\s*BY\s*\n?\s*((?:Smt\.|Sri\.|Shri\.|Thiru\.|Thirumathi\.|Mr\.|Mrs\.|Ms\.)\s*[A-Z][A-Za-z\.\s]+)',
+            # Pattern: Name followed by hereinafter SELLER/VENDOR
+            r'((?:Smt\.|Sri\.|Shri\.|Thiru\.|Thirumathi\.|Mr\.|Mrs\.|Ms\.)\s*[A-Z][A-Za-z\s\.]+?)(?:\s*(?:D/[Oo]|S/[Oo]|W/[Oo]|daughter|son|wife).+?)?(?:\s*,?\s*(?:\()?hereinafter\s+(?:called\s+)?(?:the\s+)?(?:")?(?:SELLER|VENDOR|EXECUTANT))',
+            # Explicit label patterns
+            r'(?:VENDOR|SELLER|EXECUTANT)[:\s]+([A-Za-z][A-Za-z\s\.\,]+?)(?=,?\s*(?:S/[Oo]|D/[Oo]|W/[Oo]|aged|age|residing|VENDEE|hereinafter|$))',
             r'(?:FIRST\s*PARTY)[:\s]+([A-Za-z][A-Za-z\s\.]+?)(?=,)',
-            r'(?:Vendor|Seller)[:\s]*([A-Za-z][A-Za-z\s\.]+)',
-            r'([A-Za-z][A-Za-z\s\.]+?)(?:\s*,?\s*(?:\()?hereinafter\s+(?:called\s+)?(?:the\s+)?(?:")?\s*(?:VENDOR|SELLER))',
-            r'([A-Za-z][A-Za-z\s\.]+?)[\s,]+S/O\s+[A-Za-z\s\.]+.*?(?:VENDOR|SELLER|EXECUTANT)',
+            # Name with relationship before SELLER keyword
+            r'([A-Za-z][A-Za-z\s\.]+?)\s+(?:S/[Oo]|D/[Oo]|W/[Oo])\s+[A-Za-z\s\.]+.*?(?:hereinafter|SELLER|VENDOR)',
         ],
         'vendee': [
-            r'(?:VENDEE|BUYER|PURCHASER|CLAIMANT)[:\s]+([A-Za-z][A-Za-z\s\.]+?)(?=,?\s*(?:S/O|D/O|W/O|aged|age|residing|hereinafter|$))',
+            # Pattern: "IN FAVOUR OF \n Sri. NAME S/o FATHER"
+            r'IN\s+FAVOUR\s+OF\s*\n?\s*((?:Smt\.|Sri\.|Shri\.|Thiru\.|Thirumathi\.|Mr\.|Mrs\.|Ms\.)\s*[A-Z][A-Za-z\.\s]+)',
+            # Pattern: Name followed by hereinafter BUYER/VENDEE/PURCHASER
+            r'((?:Smt\.|Sri\.|Shri\.|Thiru\.|Thirumathi\.|Mr\.|Mrs\.|Ms\.)\s*[A-Z][A-Za-z\s\.]+?)(?:\s*(?:D/[Oo]|S/[Oo]|W/[Oo]|daughter|son|wife).+?)?(?:\s*,?\s*(?:\()?hereinafter\s+(?:called\s+)?(?:the\s+)?(?:")?(?:BUYER|VENDEE|PURCHASER))',
+            # Explicit label patterns
+            r'(?:VENDEE|BUYER|PURCHASER|CLAIMANT)[:\s]+([A-Za-z][A-Za-z\s\.]+?)(?=,?\s*(?:S/[Oo]|D/[Oo]|W/[Oo]|aged|age|residing|hereinafter|$))',
             r'(?:SECOND\s*PARTY)[:\s]+([A-Za-z][A-Za-z\s\.]+?)(?=,)',
-            r'(?:Vendee|Buyer|Purchaser)[:\s]*([A-Za-z][A-Za-z\s\.]+)',
-            r'([A-Za-z][A-Za-z\s\.]+?)(?:\s*,?\s*(?:\()?hereinafter\s+(?:called\s+)?(?:the\s+)?(?:")?\s*(?:VENDEE|BUYER|PURCHASER))',
-            r'([A-Za-z][A-Za-z\s\.]+?)[\s,]+S/O\s+[A-Za-z\s\.]+.*?(?:VENDEE|BUYER|PURCHASER)',
-            r'Vendee:\s*([A-Za-z][A-Za-z\s\.]+)',
+            # Name with relationship before BUYER keyword
+            r'([A-Za-z][A-Za-z\s\.]+?)\s+(?:S/[Oo]|D/[Oo]|W/[Oo])\s+[A-Za-z\s\.]+.*?(?:hereinafter|BUYER|VENDEE|PURCHASER)',
         ],
         'father_name': [
-            r'(?:S/O|D/O|W/O|SON\s*OF|DAUGHTER\s*OF|WIFE\s*OF|மகன்|மகள்)[.:\s]*([A-Za-z\s\.]+?)(?=,|\.|aged|age|residing|$)',
+            # Standard relationship patterns (case insensitive)
+            r'(?:S/[Oo]|D/[Oo]|W/[Oo]|SON\s*OF|DAUGHTER\s*OF|WIFE\s*OF|s/o|d/o|w/o)[.\:\s]*([A-Z][A-Za-z\s\.]+?)(?=,|\n|aged|age|residing|Occupation|$)',
+            r'(?:மகன்|மகள்)[.\:\s]*([A-Za-z\s\.]+?)(?=,|$)',
         ],
         
         # ID patterns
@@ -320,36 +341,105 @@ class TamilNaduEntityExtractor:
     
     def extract(self, text: str) -> TamilNaduDeedData:
         """
-        Extract all land deed entities from text.
+        Extract all land deed entities from text using hybrid regex + BERT NER.
         Returns structured TamilNaduDeedData object.
         """
         data = TamilNaduDeedData()
+        
+        # --- BERT NER Extraction (ML Layer) ---
+        bert_results = None
+        if BERT_AVAILABLE:
+            try:
+                bert_extractor = BertNerExtractor()
+                bert_results = bert_extractor.extract(text)
+                logger.info(f"BERT NER found {bert_results.get('entity_count', 0)} entities")
+            except Exception as e:
+                logger.warning(f"BERT NER failed, falling back to regex: {e}")
         
         # Deed type
         deed_type = self._find_match(text, 'deed_type')
         if deed_type:
             data.deed_type = deed_type
         
-        # Parties
-        vendor = self._find_match(text, 'vendor')
+        # --- Contextual Party Extraction ---
+        # Try to split text into seller and buyer sections
+        seller_section = ""
+        buyer_section = ""
+        
+        # Look for "IN FAVOUR OF" to split sections
+        favour_match = re.search(r'IN\s+FAVOUR\s+OF', text, re.IGNORECASE)
+        if favour_match:
+            seller_section = text[:favour_match.start()]
+            buyer_section = text[favour_match.start():]
+        else:
+            # Fallback: try to find VENDEE/BUYER marker
+            vendee_marker = re.search(r'(?:VENDEE|BUYER|PURCHASER|SECOND\s*PARTY)', text, re.IGNORECASE)
+            if vendee_marker:
+                seller_section = text[:vendee_marker.start()]
+                buyer_section = text[vendee_marker.start():]
+            else:
+                seller_section = text
+                buyer_section = text
+        
+        # Extract vendor from seller section (regex first)
+        vendor = self._find_match(seller_section, 'vendor')
         if vendor:
             data.vendor_name = vendor
+            # Extract father name from seller section
+            father = self._find_match(seller_section, 'father_name')
+            if father:
+                data.vendor_father_name = father
+        elif bert_results and bert_results.get('vendor_name'):
+            # BERT NER fallback for vendor
+            data.vendor_name = ExtractionResult(
+                value=bert_results['vendor_name'],
+                confidence=0.80,
+                source_text=f"[BERT-NER] {bert_results['vendor_name']}"
+            )
+            logger.info(f"Used BERT NER for vendor: {bert_results['vendor_name']}")
         
-        vendee = self._find_match(text, 'vendee')
+        # Extract vendee from buyer section (regex first)
+        vendee = self._find_match(buyer_section, 'vendee')
         if vendee:
             data.vendee_name = vendee
+            # Extract father name from buyer section
+            father = self._find_match(buyer_section, 'father_name')
+            if father:
+                data.vendee_father_name = father
+        elif bert_results and bert_results.get('vendee_name'):
+            # BERT NER fallback for vendee
+            data.vendee_name = ExtractionResult(
+                value=bert_results['vendee_name'],
+                confidence=0.80,
+                source_text=f"[BERT-NER] {bert_results['vendee_name']}"
+            )
+            logger.info(f"Used BERT NER for vendee: {bert_results['vendee_name']}")
         
-        # IDs
-        aadhaar = self._find_match(text, 'aadhaar')
-        if aadhaar:
-            data.vendor_aadhaar = aadhaar  # Assign based on context
+        # IDs - try to assign to correct party based on position
+        aadhaar_matches = re.findall(r'(?:AADHAAR|AADHAR|UID|ஆதார்)[:\s#]*(\d{4}[\s\-]?\d{4}[\s\-]?\d{4})|(\d{4}[\s\-]\d{4}[\s\-]\d{4})', text, re.IGNORECASE)
+        if aadhaar_matches:
+            # First Aadhaar goes to vendor
+            first_aadhaar = aadhaar_matches[0][0] or aadhaar_matches[0][1]
+            if first_aadhaar:
+                data.vendor_aadhaar = ExtractionResult(value=first_aadhaar.replace(' ', ' ').strip(), confidence=0.85, source_text=first_aadhaar)
+            # Second Aadhaar (if exists) goes to vendee
+            if len(aadhaar_matches) > 1:
+                second_aadhaar = aadhaar_matches[1][0] or aadhaar_matches[1][1]
+                if second_aadhaar:
+                    data.vendee_aadhaar = ExtractionResult(value=second_aadhaar.replace(' ', ' ').strip(), confidence=0.85, source_text=second_aadhaar)
         
         pan = self._find_match(text, 'pan')
         if pan:
             data.vendor_pan = pan
         
-        # Location
+        # Location (regex first, BERT fallback)
         data.district = self._find_district(text)
+        if not data.district and bert_results and bert_results.get('district'):
+            data.district = ExtractionResult(
+                value=bert_results['district'],
+                confidence=0.75,
+                source_text=f"[BERT-NER] {bert_results['district']}"
+            )
         
         taluk = self._find_match(text, 'taluk')
         if taluk:
