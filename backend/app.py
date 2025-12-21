@@ -279,7 +279,106 @@ async def list_jobs(limit: int = 10):
     }
 
 
+# ============== ADMIN ENDPOINTS ==============
+
+# Model loading status
+model_status = {
+    "bert_loaded": False,
+    "bert_loading": False,
+    "bert_error": None,
+    "easyocr_loaded": False
+}
+
+
+@app.get("/api/admin/model-status")
+async def get_model_status():
+    """
+    Check the status of ML models (BERT NER, EasyOCR).
+    Use this to verify if models are downloaded before demo.
+    """
+    # Check if BERT is loaded
+    try:
+        from ml_extractor import _model_loaded, _ner_pipeline
+        model_status["bert_loaded"] = _model_loaded and _ner_pipeline is not None
+    except ImportError:
+        model_status["bert_loaded"] = False
+        model_status["bert_error"] = "ml_extractor module not available"
+    
+    # Check EasyOCR
+    model_status["easyocr_loaded"] = ocr_engine.reader is not None
+    
+    return {
+        "models": {
+            "bert_ner": {
+                "loaded": model_status["bert_loaded"],
+                "loading": model_status["bert_loading"],
+                "error": model_status["bert_error"],
+                "model_name": "dslim/bert-base-NER",
+                "size_mb": 433
+            },
+            "easyocr": {
+                "loaded": model_status["easyocr_loaded"],
+                "languages": ["en"],
+                "size_mb": 200
+            }
+        },
+        "ready_for_demo": model_status["bert_loaded"] and model_status["easyocr_loaded"]
+    }
+
+
+@app.post("/api/admin/download-models")
+async def download_models(background_tasks: BackgroundTasks):
+    """
+    Trigger download of ML models (BERT NER).
+    Call this before demo to pre-warm the models.
+    """
+    if model_status["bert_loading"]:
+        return {"message": "Models are already being downloaded", "status": "loading"}
+    
+    if model_status["bert_loaded"]:
+        return {"message": "Models already loaded", "status": "ready"}
+    
+    async def load_models():
+        model_status["bert_loading"] = True
+        model_status["bert_error"] = None
+        try:
+            # Load BERT NER
+            from ml_extractor import get_ner_pipeline
+            pipeline = get_ner_pipeline()
+            if pipeline:
+                model_status["bert_loaded"] = True
+            else:
+                model_status["bert_error"] = "Pipeline initialization failed"
+        except Exception as e:
+            model_status["bert_error"] = str(e)
+        finally:
+            model_status["bert_loading"] = False
+    
+    background_tasks.add_task(load_models)
+    
+    return {
+        "message": "Model download started",
+        "status": "loading",
+        "note": "This may take 1-2 minutes. Check /api/admin/model-status for progress."
+    }
+
+
+@app.get("/api/admin/system-info")
+async def get_system_info():
+    """Get system information for debugging."""
+    import sys
+    import platform
+    
+    return {
+        "python_version": sys.version,
+        "platform": platform.platform(),
+        "jobs_in_memory": len(jobs),
+        "models": model_status
+    }
+
+
 # Run with: uvicorn app:app --reload --host 0.0.0.0 --port 8000
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
+
